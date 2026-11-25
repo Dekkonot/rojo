@@ -106,6 +106,77 @@ impl UnresolvedValue {
                 Variant::Attributes(attr) => AmbiguousValue::Attributes(attr),
                 Variant::Font(font) => AmbiguousValue::Font(font),
                 Variant::MaterialColors(colors) => AmbiguousValue::MaterialColors(colors),
+                Variant::Vector3int16(vector) => {
+                    AmbiguousValue::Array3([vector.x as f64, vector.y as f64, vector.z as f64])
+                }
+                Variant::Region3int16(region) => AmbiguousValue::Array6([
+                    region.min.x as f64,
+                    region.min.y as f64,
+                    region.min.z as f64,
+                    region.max.x as f64,
+                    region.max.y as f64,
+                    region.max.z as f64,
+                ]),
+                // We can't support both name and number, and the name is much nicer.
+                Variant::BrickColor(color) => AmbiguousValue::String(color.to_string()),
+                Variant::Color3uint8(color) => {
+                    AmbiguousValue::Array3([color.r as f64, color.g as f64, color.b as f64])
+                }
+                Variant::NumberRange(range) => {
+                    AmbiguousValue::Array2([range.min as f64, range.max as f64])
+                }
+                Variant::Rect(rect) => AmbiguousValue::Array4([
+                    rect.min.x as f64,
+                    rect.min.y as f64,
+                    rect.max.x as f64,
+                    rect.max.y as f64,
+                ]),
+                Variant::Ray(ray) => AmbiguousValue::Array6([
+                    ray.origin.x as f64,
+                    ray.origin.y as f64,
+                    ray.origin.z as f64,
+                    ray.direction.x as f64,
+                    ray.direction.y as f64,
+                    ray.direction.z as f64,
+                ]),
+                Variant::UDim(udim) => {
+                    AmbiguousValue::Array2([udim.scale as f64, udim.offset as f64])
+                }
+                Variant::UDim2(udim2) => AmbiguousValue::Array4([
+                    udim2.x.scale as f64,
+                    udim2.x.offset as f64,
+                    udim2.y.scale as f64,
+                    udim2.y.offset as f64,
+                ]),
+                Variant::NumberSequence(sequence) => AmbiguousValue::ArrayOfArray3(
+                    sequence
+                        .keypoints
+                        .into_iter()
+                        .map(|keypoint| {
+                            [
+                                keypoint.time as f64,
+                                keypoint.value as f64,
+                                keypoint.envelope as f64,
+                            ]
+                        })
+                        .collect(),
+                ),
+                Variant::ColorSequence(sequence) => AmbiguousValue::ArrayOfArray4(
+                    sequence
+                        .keypoints
+                        .into_iter()
+                        .map(|keypoint| {
+                            [
+                                keypoint.time as f64,
+                                // I don't know whether `round` or `round_ties_even` is more correct here.
+                                (keypoint.color.r * 255.0).round_ties_even() as f64,
+                                (keypoint.color.g * 255.0).round_ties_even() as f64,
+                                (keypoint.color.b * 255.0).round_ties_even() as f64,
+                            ]
+                        })
+                        .collect(),
+                ),
+
                 _ => {
                     return Self::FullyQualified(variant);
                 }
