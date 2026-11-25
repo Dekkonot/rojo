@@ -2,8 +2,10 @@ use std::borrow::Borrow;
 
 use anyhow::{bail, format_err};
 use rbx_dom_weak::types::{
-    Attributes, CFrame, Color3, Content, ContentId, ContentType, Enum, Font, MaterialColors,
-    Matrix3, Tags, Variant, VariantType, Vector2, Vector3,
+    Attributes, BrickColor, CFrame, Color3, Color3uint8, ColorSequence, ColorSequenceKeypoint,
+    Content, ContentId, ContentType, Enum, Font, MaterialColors, Matrix3, NumberRange,
+    NumberSequence, NumberSequenceKeypoint, Ray, Rect, Region3int16, Tags, UDim, UDim2, Variant,
+    VariantType, Vector2, Vector3, Vector3int16,
 };
 use rbx_reflection::{DataType, PropertyDescriptor};
 use serde::{Deserialize, Serialize};
@@ -141,7 +143,12 @@ pub enum AmbiguousValue {
     Array2([f64; 2]),
     Array3([f64; 3]),
     Array4([f64; 4]),
+    Array6([f64; 6]),
     Array12([f64; 12]),
+
+    ArrayOfArray3(Vec<[f64; 3]>),
+    ArrayOfArray4(Vec<[f64; 4]>),
+
     Attributes(Attributes),
     Font(Font),
     MaterialColors(MaterialColors),
@@ -194,6 +201,10 @@ impl AmbiguousValue {
                 Ok(Enum::from_u32(*resolved).into())
             }
             DataType::Value(variant_ty) => match (variant_ty, self) {
+                // When adding a data type to this, try to go add it to `UnresolvedValue::from_variant` as well.
+
+                // TODO: add support for Axes, Faces, PhysicalProperties,
+                // and maybe NetAssetRef/SharedString
                 (VariantType::Bool, AmbiguousValue::Bool(value)) => Ok(value.into()),
 
                 (VariantType::Float32, AmbiguousValue::Number(value)) => Ok((value as f32).into()),
@@ -219,9 +230,34 @@ impl AmbiguousValue {
                 (VariantType::Vector3, AmbiguousValue::Array3(value)) => {
                     Ok(Vector3::new(value[0] as f32, value[1] as f32, value[2] as f32).into())
                 }
+                (VariantType::Vector3int16, AmbiguousValue::Array3(value)) => {
+                    Ok(Vector3int16::new(value[0] as i16, value[1] as i16, value[2] as i16).into())
+                }
 
+                (VariantType::Region3int16, AmbiguousValue::Array6(value)) => {
+                    let value = value.map(|v| v as i16);
+                    Ok(Region3int16::new(
+                        Vector3int16::new(value[0], value[1], value[2]),
+                        Vector3int16::new(value[3], value[4], value[5]),
+                    )
+                    .into())
+                }
+
+                (VariantType::BrickColor, AmbiguousValue::String(value)) => {
+                    BrickColor::from_name(&value)
+                        .map(Variant::BrickColor)
+                        .ok_or_else(|| format_err!("{value} is not a valid BrickColor name"))
+                }
+                (VariantType::BrickColor, AmbiguousValue::Number(value)) => {
+                    BrickColor::from_number(value as u16)
+                        .map(Variant::BrickColor)
+                        .ok_or_else(|| format_err!("{value} is not a valid BrickColor code"))
+                }
                 (VariantType::Color3, AmbiguousValue::Array3(value)) => {
                     Ok(Color3::new(value[0] as f32, value[1] as f32, value[2] as f32).into())
+                }
+                (VariantType::Color3uint8, AmbiguousValue::Array3(value)) => {
+                    Ok(Color3uint8::new(value[0] as u8, value[1] as u8, value[2] as u8).into())
                 }
 
                 (VariantType::CFrame, AmbiguousValue::Array12(value)) => {
@@ -234,6 +270,71 @@ impl AmbiguousValue {
                     );
 
                     Ok(CFrame::new(pos, orientation).into())
+                }
+
+                (VariantType::NumberRange, AmbiguousValue::Array2(value)) => {
+                    Ok(NumberRange::new(value[0] as f32, value[1] as f32).into())
+                }
+                (VariantType::Rect, AmbiguousValue::Array4(value)) => {
+                    let value = value.map(|v| v as f32);
+                    Ok(Rect::new(
+                        Vector2::new(value[0], value[1]),
+                        Vector2::new(value[2], value[3]),
+                    )
+                    .into())
+                }
+                (VariantType::Ray, AmbiguousValue::Array6(value)) => {
+                    let value = value.map(|v| v as f32);
+                    Ok(Ray::new(
+                        Vector3::new(value[0], value[1], value[2]),
+                        Vector3::new(value[3], value[4], value[5]),
+                    )
+                    .into())
+                }
+
+                (VariantType::UDim, AmbiguousValue::Array2(value)) => {
+                    Ok(UDim::new(value[0] as f32, value[1] as i32).into())
+                }
+                (VariantType::UDim2, AmbiguousValue::Array4(value)) => Ok(UDim2::new(
+                    UDim::new(value[0] as f32, value[1] as i32),
+                    UDim::new(value[2] as f32, value[3] as i32),
+                )
+                .into()),
+
+                (VariantType::NumberSequence, AmbiguousValue::ArrayOfArray3(value)) => {
+                    Ok(NumberSequence {
+                        keypoints: value
+                            .into_iter()
+                            .map(|value| {
+                                NumberSequenceKeypoint::new(
+                                    value[0] as f32,
+                                    value[1] as f32,
+                                    value[2] as f32,
+                                )
+                            })
+                            .collect(),
+                    }
+                    .into())
+                }
+
+                (VariantType::ColorSequence, AmbiguousValue::ArrayOfArray4(value)) => {
+                    Ok(ColorSequence {
+                        keypoints: value
+                            .into_iter()
+                            .map(|value| {
+                                let value = value.map(|v| v as f32);
+                                ColorSequenceKeypoint::new(
+                                    value[0],
+                                    Color3::new(
+                                        value[1] / 255.0,
+                                        value[2] / 255.0,
+                                        value[3] / 255.0,
+                                    ),
+                                )
+                            })
+                            .collect(),
+                    }
+                    .into())
                 }
 
                 (VariantType::Attributes, AmbiguousValue::Attributes(value)) => Ok(value.into()),
@@ -283,7 +384,10 @@ impl AmbiguousValue {
             AmbiguousValue::Array2(_) => "an array of two numbers",
             AmbiguousValue::Array3(_) => "an array of three numbers",
             AmbiguousValue::Array4(_) => "an array of four numbers",
+            AmbiguousValue::Array6(_) => "an array of six numbers",
             AmbiguousValue::Array12(_) => "an array of twelve numbers",
+            AmbiguousValue::ArrayOfArray3(_) => "an array of arrays of three numbers",
+            AmbiguousValue::ArrayOfArray4(_) => "an array of arrays of four numbers",
             AmbiguousValue::Attributes(_) => "an object containing attributes",
             AmbiguousValue::Font(_) => "an object describing a Font",
             AmbiguousValue::MaterialColors(_) => "an object describing MaterialColors",
@@ -430,6 +534,13 @@ mod test {
             resolve("Part", "Position", "[4, 5, 6]"),
             Variant::Vector3(Vector3::new(4.0, 5.0, 6.0)),
         );
+
+        // There are currently no Vector2int16 properties.
+
+        assert_eq!(
+            resolve("TerrainRegion", "ExtentsMax", "[1, 2, 3]"),
+            Variant::Vector3int16(Vector3int16::new(1, 2, 3))
+        );
     }
 
     #[test]
@@ -439,8 +550,20 @@ mod test {
             Variant::Color3(Color3::new(1.0, 1.0, 1.0)),
         );
 
-        // There aren't any user-facing Color3uint8 properties. If there are
-        // some, we should treat them the same in the future.
+        assert_eq!(
+            resolve("Part", "Color3uint8", "[1, 2, 3]"),
+            Variant::Color3uint8(Color3uint8::new(1, 2, 3))
+        );
+
+        assert_eq!(
+            resolve("BrickColorValue", "Value", "\"Rust\""),
+            Variant::BrickColor(BrickColor::Rust)
+        );
+
+        assert_eq!(
+            resolve("BrickColorValue", "Value", "216"),
+            Variant::BrickColor(BrickColor::Rust)
+        );
     }
 
     #[test]
@@ -491,5 +614,81 @@ mod test {
             ),
             Variant::MaterialColors(material_colors)
         )
+    }
+
+    #[test]
+    fn number_range() {
+        assert_eq!(
+            resolve("ParticleEmitter", "Speed", "[1, 2]"),
+            Variant::NumberRange(NumberRange::new(1.0, 2.0))
+        );
+    }
+
+    #[test]
+    fn rect() {
+        assert_eq!(
+            resolve("GuiService", "TopbarInset", "[1, 2, -1, -2]"),
+            Variant::Rect(Rect::new(Vector2::new(1.0, 2.0), Vector2::new(-1.0, -2.0)))
+        );
+    }
+
+    #[test]
+    fn ray() {
+        assert_eq!(
+            resolve("RayValue", "Value", "[1, 2, 3, -1, -2, -3]"),
+            Variant::Ray(Ray::new(
+                Vector3::new(1.0, 2.0, 3.0),
+                Vector3::new(-1.0, -2.0, -3.0)
+            ))
+        );
+    }
+
+    #[test]
+    fn region3() {
+        // There are currently no Region3 properties
+
+        assert_eq!(
+            resolve("Terrain", "MaxExtents", "[1, 2, 3, 4, 5, 6]"),
+            Variant::Region3int16(Region3int16::new(
+                Vector3int16::new(1, 2, 3),
+                Vector3int16::new(4, 5, 6)
+            ))
+        );
+    }
+
+    #[test]
+    fn udims() {
+        assert_eq!(
+            resolve("UICorner", "CornerRadius", "[1, -2]"),
+            Variant::UDim(UDim::new(1.0, -2))
+        );
+
+        assert_eq!(
+            resolve("Frame", "Position", "[1, -2, 3, -4]"),
+            Variant::UDim2(UDim2::new(UDim::new(1.0, -2), UDim::new(3.0, -4)))
+        );
+    }
+
+    #[test]
+    fn sequences() {
+        assert_eq!(
+            resolve("Beam", "Color", "[[0, 51, 0, 255], [1, 102, 204, 408]]"),
+            Variant::ColorSequence(ColorSequence {
+                keypoints: vec![
+                    ColorSequenceKeypoint::new(0.0, Color3::new(0.2, 0.0, 1.0)),
+                    ColorSequenceKeypoint::new(1.0, Color3::new(0.4, 0.8, 1.6))
+                ]
+            })
+        );
+
+        assert_eq!(
+            resolve("Beam", "Transparency", "[[0, 0.5, 0.25], [1, 2, 3]]"),
+            Variant::NumberSequence(NumberSequence {
+                keypoints: vec![
+                    NumberSequenceKeypoint::new(0.0, 0.5, 0.25),
+                    NumberSequenceKeypoint::new(1.0, 2.0, 3.0),
+                ]
+            })
+        );
     }
 }
