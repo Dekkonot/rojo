@@ -1,7 +1,7 @@
 //! Wrapper around globset's Glob type that has better serialization
 //! characteristics by coupling Glob and GlobMatcher into a single type.
 
-use std::path::Path;
+use std::{hash, path::Path};
 
 use globset::{Glob as InnerGlob, GlobMatcher};
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
@@ -24,6 +24,13 @@ impl Glob {
 
     pub fn is_match<P: AsRef<Path>>(&self, path: P) -> bool {
         self.matcher.is_match(path)
+    }
+}
+
+impl hash::Hash for Glob {
+    fn hash<H: hash::Hasher>(&self, state: &mut H) {
+        // We do not need to incorporate the GlobMatcher into a hash
+        self.inner.hash(state)
     }
 }
 
@@ -82,6 +89,13 @@ impl IgnorableGlob {
 
     pub fn is_negation(&self) -> bool {
         self.negated
+    }
+}
+
+impl hash::Hash for IgnorableGlob {
+    fn hash<H: hash::Hasher>(&self, state: &mut H) {
+        self.negated.hash(state);
+        self.glob.hash(state);
     }
 }
 
