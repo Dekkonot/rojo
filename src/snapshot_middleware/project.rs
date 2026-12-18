@@ -1144,4 +1144,44 @@ mod test {
 
         insta::assert_yaml_snapshot!(instance_snapshot);
     }
+
+    #[test]
+    fn no_duplicate_ignore_rules() {
+        let _ = env_logger::try_init();
+
+        let mut imfs = InMemoryFs::new();
+        imfs.load_snapshot(
+            "/foo",
+            VfsSnapshot::file(
+                r#"
+                    {
+                        "name": "ignore-rules",
+                        "globIgnorePaths": ["*.lua", "*.luau"],
+                        "tree": {
+                            "$className": "DataModel"
+                        }
+                    }
+                "#,
+            ),
+        )
+        .unwrap();
+
+        let vfs = Vfs::new(imfs);
+
+        let context = InstanceContext::default();
+        let snapshot_1 = snapshot_project(&context, &vfs, Path::new("/foo"), "ignore-rules")
+            .unwrap()
+            .unwrap();
+        let snapshot_2 = snapshot_project(
+            &snapshot_1.metadata.context,
+            &vfs,
+            Path::new("/foo"),
+            "ignore-rules",
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(snapshot_1.metadata.context.path_ignore_rules.len(), 2);
+        assert_eq!(snapshot_2.metadata.context.path_ignore_rules.len(), 2);
+    }
 }

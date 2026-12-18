@@ -372,3 +372,27 @@ impl SyncRule {
         }
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    fn make_ignore_rule(pattern: &str) -> PathIgnoreRule {
+        PathIgnoreRule {
+            base_path: PathBuf::new(),
+            glob: IgnorableGlob::new(pattern).unwrap(),
+        }
+    }
+
+    #[test]
+    fn context_double_add() {
+        let mut context = InstanceContext::new();
+        let rules = [make_ignore_rule("*.lua"), make_ignore_rule("*.luau")];
+
+        context.add_path_ignore_rules(rules.clone());
+        assert_eq!(context.path_ignore_rules.len(), 2);
+
+        context.add_path_ignore_rules(rules.clone());
+        assert_eq!(context.path_ignore_rules.len(), 2);
+    }
+}
