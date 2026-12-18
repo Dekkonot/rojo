@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     fmt,
     path::{Path, PathBuf},
     sync::Arc,
@@ -138,10 +139,11 @@ impl Default for InstanceMetadata {
     }
 }
 
+// TODO: InstanceContext is cloned a fair bit, we should optimize around that
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstanceContext {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub path_ignore_rules: Arc<Vec<PathIgnoreRule>>,
+    #[serde(skip_serializing_if = "HashSet::is_empty")]
+    pub path_ignore_rules: Arc<HashSet<PathIgnoreRule>>,
     pub emit_legacy_scripts: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sync_rules: Vec<SyncRule>,
@@ -150,7 +152,7 @@ pub struct InstanceContext {
 impl InstanceContext {
     pub fn new() -> Self {
         Self {
-            path_ignore_rules: Arc::new(Vec::new()),
+            path_ignore_rules: Arc::new(HashSet::new()),
             emit_legacy_scripts: emit_legacy_scripts_default().unwrap(),
             sync_rules: Vec::new(),
         }
@@ -179,6 +181,10 @@ impl InstanceContext {
             return;
         }
 
+        // This lint is picking up the Regex used by Glob, which has
+        // interior mutability. We do not mutate the contents of a Glob once it
+        // is compiled, so silencing it is fine.
+        #[allow(clippy::mutable_key_type)]
         let rules = Arc::make_mut(&mut self.path_ignore_rules);
         rules.extend(new_rules);
     }
@@ -213,7 +219,7 @@ impl Default for InstanceContext {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PathIgnoreRule {
     /// The path that this glob is relative to. Since ignore globs are defined
     /// in project files, this will generally be the folder containing the
@@ -244,7 +250,10 @@ impl PathIgnoreRule {
 /// gitignore-style "last match wins" semantics: a path is ignored if the last
 /// rule whose pattern matches it is non-negated. Paths matched by no rule are
 /// not ignored.
-pub fn is_path_ignored<P: AsRef<Path>>(rules: &[PathIgnoreRule], path: P) -> bool {
+pub fn is_path_ignored<'rules, P: AsRef<Path>, I: IntoIterator<Item = &'rules PathIgnoreRule>>(
+    rules: I,
+    path: P,
+) -> bool {
     let path = path.as_ref();
     let mut ignored = false;
     for rule in rules {

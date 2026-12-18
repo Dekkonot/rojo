@@ -44,7 +44,7 @@ pub fn snapshot_dir_no_meta(
     name: &str,
 ) -> anyhow::Result<Option<InstanceSnapshot>> {
     let passes_filter_rules =
-        |child: &DirEntry| !is_path_ignored(&context.path_ignore_rules, child.path());
+        |child: &DirEntry| !is_path_ignored(context.path_ignore_rules.iter(), child.path());
 
     let mut snapshot_children = Vec::new();
 
